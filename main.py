@@ -5,7 +5,7 @@ from typing import Annotated
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Path
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pwdlib import PasswordHash
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import create_engine, select, text
@@ -22,6 +22,8 @@ SECRET_KEY = os.environ["SECRET_KEY"]
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 password_hash = PasswordHash.recommended()
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
 app = FastAPI()
 
@@ -46,8 +48,28 @@ class PublicUser(BaseModel):
     email: str
 
 
-def check_project_exists(session, project_id):
-    if session.get(Project, project_id) is None:
+def get_current_user(token: Annotated[str, Depends(oauth2_scheme)]):
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
+    except jwt.InvalidTokenError:
+        payload = {}
+    with Session(engine) as session:
+        user = session.get(User, int(payload.get("sub", 0)))
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Please log in",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def check_own_project(session, project_id, user):
+    project = session.get(Project, project_id)
+    if project is None or project.owner_id != user.id:
         raise HTTPException(status_code=404, detail="Project not found")
 
 
@@ -64,15 +86,17 @@ def check_database():
 
 
 @app.get("/projects")
-def list_projects():
+def list_projects(user: CurrentUser):
     with Session(engine) as session:
-        return session.scalars(select(Project).order_by(Project.id)).all()
+        return session.scalars(
+            select(Project).where(Project.owner_id == user.id).order_by(Project.id)
+        ).all()
 
 
 @app.post("/projects", status_code=201)
-def add_project(new_project: NewProject):
+def add_project(new_project: NewProject, user: CurrentUser):
     with Session(engine) as session:
-        project = Project(name=new_project.name)
+        project = Project(name=new_project.name, owner_id=user.id)
         session.add(project)
         session.commit()
         session.refresh(project)
@@ -80,18 +104,18 @@ def add_project(new_project: NewProject):
 
 
 @app.get("/projects/{project_id}/tasks")
-def list_tasks(project_id: ProjectId):
+def list_tasks(project_id: ProjectId, user: CurrentUser):
     with Session(engine) as session:
-        check_project_exists(session, project_id)
+        check_own_project(session, project_id, user)
         return session.scalars(
             select(Task).where(Task.project_id == project_id).order_by(Task.id)
         ).all()
 
 
 @app.post("/projects/{project_id}/tasks", status_code=201)
-def add_task(project_id: ProjectId, new_task: NewTask):
+def add_task(project_id: ProjectId, new_task: NewTask, user: CurrentUser):
     with Session(engine) as session:
-        check_project_exists(session, project_id)
+        check_own_project(session, project_id, user)
         task = Task(project_id=project_id, title=new_task.title)
         session.add(task)
         session.commit()
@@ -100,11 +124,12 @@ def add_task(project_id: ProjectId, new_task: NewTask):
 
 
 @app.get("/tasks")
-def list_all_tasks():
+def list_all_tasks(user: CurrentUser):
     with Session(engine) as session:
         rows = session.execute(
             select(Task.id, Task.title, Task.done, Project.name.label("project_name"))
             .join(Project)
+            .where(Project.owner_id == user.id)
             .order_by(Task.id)
         ).mappings()
         return [dict(row) for row in rows]
