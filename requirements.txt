@@ -3,3 +3,5 @@ psycopg[binary]
 sqlalchemy
 alembic
 pwdlib[argon2]
+pyjwt
+python-dotenv

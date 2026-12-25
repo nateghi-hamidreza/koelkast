@@ -23,6 +23,7 @@ Then start the app:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+echo "SECRET_KEY=$(openssl rand -hex 32)" > .env
 .venv/bin/alembic upgrade head
 .venv/bin/fastapi dev
 ```

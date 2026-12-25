@@ -1,6 +1,11 @@
+import os
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Path
+import jwt
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Path
+from fastapi.security import OAuth2PasswordRequestForm
 from pwdlib import PasswordHash
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import create_engine, select, text
@@ -10,6 +15,9 @@ from sqlalchemy.orm import Session
 from models import Project, Task, User
 
 DATABASE_URL = "postgresql+psycopg://postgres:koelkast@127.0.0.1:5432/koelkast"
+
+load_dotenv()
+SECRET_KEY = os.environ["SECRET_KEY"]
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
@@ -116,3 +124,21 @@ def sign_up(new_user: NewUser):
             raise HTTPException(status_code=409, detail="Email already in use")
         session.refresh(user)
         return user
+
+
+@app.post("/login")
+def log_in(form: Annotated[OAuth2PasswordRequestForm, Depends()]):
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.email == form.username.lower()))
+    if user is None or not password_hash.verify(form.password, user.hashed_password):
+        raise HTTPException(
+            status_code=401,
+            detail="Wrong email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = jwt.encode(
+        {"sub": str(user.id), "exp": datetime.now(UTC) + timedelta(minutes=30)},
+        SECRET_KEY,
+        algorithm="HS256",
+    )
+    return {"access_token": token, "token_type": "bearer"}
