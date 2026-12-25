@@ -73,3 +73,14 @@ def add_task(project_id: int, new_task: NewTask):
             "INSERT INTO tasks (project_id, title) VALUES (%s, %s) RETURNING id, project_id, title",
             (project_id, new_task.title),
         ).fetchone()
+
+
+@app.get("/tasks")
+def list_all_tasks():
+    with connect() as connection:
+        return connection.execute("""
+            SELECT tasks.id, tasks.title, projects.name AS project_name
+            FROM tasks
+            JOIN projects ON projects.id = tasks.project_id
+            ORDER BY tasks.id
+        """).fetchall()
