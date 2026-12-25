@@ -81,7 +81,7 @@ def add_task(project_id: ProjectId, new_task: NewTask):
 def list_all_tasks():
     with Session(engine) as session:
         rows = session.execute(
-            select(Task.id, Task.title, Project.name.label("project_name"))
+            select(Task.id, Task.title, Task.done, Project.name.label("project_name"))
             .join(Project)
             .order_by(Task.id)
         ).mappings()

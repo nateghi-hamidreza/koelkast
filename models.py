@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, Identity, Text
+from sqlalchemy import ForeignKey, Identity, Text, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -19,3 +19,4 @@ class Task(Base):
     id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
     title: Mapped[str] = mapped_column(Text)
+    done: Mapped[bool] = mapped_column(server_default=false())
