@@ -1,15 +1,19 @@
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Path
-from pydantic import BaseModel, Field
+from pwdlib import PasswordHash
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Project, Task
+from models import Project, Task, User
 
 DATABASE_URL = "postgresql+psycopg://postgres:koelkast@127.0.0.1:5432/koelkast"
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+
+password_hash = PasswordHash.recommended()
 
 app = FastAPI()
 
@@ -22,6 +26,16 @@ class NewProject(BaseModel):
 
 class NewTask(BaseModel):
     title: str = Field(min_length=1)
+
+
+class NewUser(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=100)
+
+
+class PublicUser(BaseModel):
+    id: int
+    email: str
 
 
 def check_project_exists(session, project_id):
@@ -86,3 +100,19 @@ def list_all_tasks():
             .order_by(Task.id)
         ).mappings()
         return [dict(row) for row in rows]
+
+
+@app.post("/users", status_code=201, response_model=PublicUser)
+def sign_up(new_user: NewUser):
+    with Session(engine) as session:
+        user = User(
+            email=new_user.email.lower(),
+            hashed_password=password_hash.hash(new_user.password),
+        )
+        session.add(user)
+        try:
+            session.commit()
+        except IntegrityError:
+            raise HTTPException(status_code=409, detail="Email already in use")
+        session.refresh(user)
+        return user
