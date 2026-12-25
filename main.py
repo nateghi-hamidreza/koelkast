@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session
 
 from models import Project, Task, User
 
-DATABASE_URL = "postgresql+psycopg://postgres:koelkast@127.0.0.1:5432/koelkast"
-
 load_dotenv()
 SECRET_KEY = os.environ["SECRET_KEY"]
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL", "postgresql+psycopg://postgres:koelkast@127.0.0.1:5432/koelkast"
+)
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 

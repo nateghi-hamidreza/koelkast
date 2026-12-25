@@ -29,3 +29,17 @@ echo "SECRET_KEY=$(openssl rand -hex 32)" > .env
 ```
 
 Then open http://127.0.0.1:8000/docs to try the API.
+
+## Run the tests
+
+Create a separate database for the tests (only needed once):
+
+```bash
+docker exec koelkast-db createdb -U postgres koelkast_test
+```
+
+Then run them:
+
+```bash
+.venv/bin/pytest
+```
