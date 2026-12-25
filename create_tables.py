@@ -7,5 +7,12 @@ with connect() as connection:
             name TEXT NOT NULL
         )
     """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES projects (id),
+            title TEXT NOT NULL
+        )
+    """)
 
 print("Tables are ready")

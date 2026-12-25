@@ -1,5 +1,5 @@
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
@@ -12,8 +12,20 @@ class NewProject(BaseModel):
     name: str = Field(min_length=1)
 
 
+class NewTask(BaseModel):
+    title: str = Field(min_length=1)
+
+
 def connect():
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+
+
+def check_project_exists(connection, project_id):
+    project = connection.execute(
+        "SELECT id FROM projects WHERE id = %s", (project_id,)
+    ).fetchone()
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
 
 
 @app.get("/health")
@@ -40,4 +52,24 @@ def add_project(new_project: NewProject):
         return connection.execute(
             "INSERT INTO projects (name) VALUES (%s) RETURNING id, name",
             (new_project.name,),
+        ).fetchone()
+
+
+@app.get("/projects/{project_id}/tasks")
+def list_tasks(project_id: int):
+    with connect() as connection:
+        check_project_exists(connection, project_id)
+        return connection.execute(
+            "SELECT id, project_id, title FROM tasks WHERE project_id = %s ORDER BY id",
+            (project_id,),
+        ).fetchall()
+
+
+@app.post("/projects/{project_id}/tasks", status_code=201)
+def add_task(project_id: int, new_task: NewTask):
+    with connect() as connection:
+        check_project_exists(connection, project_id)
+        return connection.execute(
+            "INSERT INTO tasks (project_id, title) VALUES (%s, %s) RETURNING id, project_id, title",
+            (project_id, new_task.title),
         ).fetchone()
