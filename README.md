@@ -4,31 +4,28 @@ A task manager API: projects, tasks and users. "Koelkast" is Dutch for "fridge",
 
 ## Run it
 
-Start PostgreSQL in Docker (only needed once):
+You need Docker.
 
 ```bash
-docker run -d \
-  --name koelkast-db \
-  -e POSTGRES_PASSWORD=koelkast \
-  -e POSTGRES_DB=koelkast \
-  -p 127.0.0.1:5432:5432 \
-  -v koelkast-data:/var/lib/postgresql/data \
-  postgres:17-alpine
+echo "SECRET_KEY=$(openssl rand -hex 32)" > .env
+docker compose up --build
 ```
 
-After a restart, `docker start koelkast-db` brings it back.
+Then open http://127.0.0.1:8001/docs to try the API.
 
-Then start the app:
+## Work on the code
+
+Start only the database in Docker, and run the app on your own computer. It restarts after every change.
 
 ```bash
+docker compose up -d db
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-echo "SECRET_KEY=$(openssl rand -hex 32)" > .env
 .venv/bin/alembic upgrade head
 .venv/bin/fastapi dev
 ```
 
-Then open http://127.0.0.1:8000/docs to try the API.
+Then open http://127.0.0.1:8000/docs.
 
 ## Run the tests
 
