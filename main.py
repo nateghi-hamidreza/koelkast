@@ -1,11 +1,19 @@
-import psycopg
-from fastapi import FastAPI, HTTPException
-from psycopg.rows import dict_row
-from pydantic import BaseModel, Field
+from typing import Annotated
 
-DATABASE_URL = "postgresql://postgres:koelkast@127.0.0.1:5432/koelkast"
+from fastapi import FastAPI, HTTPException, Path
+from pydantic import BaseModel, Field
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
+
+from models import Project, Task
+
+DATABASE_URL = "postgresql+psycopg://postgres:koelkast@127.0.0.1:5432/koelkast"
+
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 app = FastAPI()
+
+ProjectId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
 class NewProject(BaseModel):
@@ -16,15 +24,8 @@ class NewTask(BaseModel):
     title: str = Field(min_length=1)
 
 
-def connect():
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
-
-
-def check_project_exists(connection, project_id):
-    project = connection.execute(
-        "SELECT id FROM projects WHERE id = %s", (project_id,)
-    ).fetchone()
-    if project is None:
+def check_project_exists(session, project_id):
+    if session.get(Project, project_id) is None:
         raise HTTPException(status_code=404, detail="Project not found")
 
 
@@ -35,52 +36,53 @@ def check_health():
 
 @app.get("/health/database")
 def check_database():
-    with connect() as connection:
-        connection.execute("SELECT 1")
+    with Session(engine) as session:
+        session.execute(text("SELECT 1"))
     return {"status": "ok"}
 
 
 @app.get("/projects")
 def list_projects():
-    with connect() as connection:
-        return connection.execute("SELECT id, name FROM projects ORDER BY id").fetchall()
+    with Session(engine) as session:
+        return session.scalars(select(Project).order_by(Project.id)).all()
 
 
 @app.post("/projects", status_code=201)
 def add_project(new_project: NewProject):
-    with connect() as connection:
-        return connection.execute(
-            "INSERT INTO projects (name) VALUES (%s) RETURNING id, name",
-            (new_project.name,),
-        ).fetchone()
+    with Session(engine) as session:
+        project = Project(name=new_project.name)
+        session.add(project)
+        session.commit()
+        session.refresh(project)
+        return project
 
 
 @app.get("/projects/{project_id}/tasks")
-def list_tasks(project_id: int):
-    with connect() as connection:
-        check_project_exists(connection, project_id)
-        return connection.execute(
-            "SELECT id, project_id, title FROM tasks WHERE project_id = %s ORDER BY id",
-            (project_id,),
-        ).fetchall()
+def list_tasks(project_id: ProjectId):
+    with Session(engine) as session:
+        check_project_exists(session, project_id)
+        return session.scalars(
+            select(Task).where(Task.project_id == project_id).order_by(Task.id)
+        ).all()
 
 
 @app.post("/projects/{project_id}/tasks", status_code=201)
-def add_task(project_id: int, new_task: NewTask):
-    with connect() as connection:
-        check_project_exists(connection, project_id)
-        return connection.execute(
-            "INSERT INTO tasks (project_id, title) VALUES (%s, %s) RETURNING id, project_id, title",
-            (project_id, new_task.title),
-        ).fetchone()
+def add_task(project_id: ProjectId, new_task: NewTask):
+    with Session(engine) as session:
+        check_project_exists(session, project_id)
+        task = Task(project_id=project_id, title=new_task.title)
+        session.add(task)
+        session.commit()
+        session.refresh(task)
+        return task
 
 
 @app.get("/tasks")
 def list_all_tasks():
-    with connect() as connection:
-        return connection.execute("""
-            SELECT tasks.id, tasks.title, projects.name AS project_name
-            FROM tasks
-            JOIN projects ON projects.id = tasks.project_id
-            ORDER BY tasks.id
-        """).fetchall()
+    with Session(engine) as session:
+        rows = session.execute(
+            select(Task.id, Task.title, Project.name.label("project_name"))
+            .join(Project)
+            .order_by(Task.id)
+        ).mappings()
+        return [dict(row) for row in rows]
