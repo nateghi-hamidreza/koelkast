@@ -4,6 +4,22 @@ A task manager API: projects, tasks and users. "Koelkast" is Dutch for "fridge",
 
 ## Run it
 
+Start PostgreSQL in Docker (only needed once):
+
+```bash
+docker run -d \
+  --name koelkast-db \
+  -e POSTGRES_PASSWORD=koelkast \
+  -e POSTGRES_DB=koelkast \
+  -p 127.0.0.1:5432:5432 \
+  -v koelkast-data:/var/lib/postgresql/data \
+  postgres:17-alpine
+```
+
+After a restart, `docker start koelkast-db` brings it back.
+
+Then start the app:
+
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
